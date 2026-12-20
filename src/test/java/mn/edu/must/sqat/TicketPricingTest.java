@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -129,5 +131,43 @@ class TicketPricingTest {
     })
     void finalPriceFollowsSpec(int age, boolean weekend, int groupSize, int expected) {
         assertEquals(expected, tp.finalPrice(age, weekend, groupSize));
+    }
+
+    // ------------------------------------------------------------------
+    // PR #2: спецификациас гаргасан шинж чанарууд (property) — хүчинтэй
+    // насны БҮХ утга (0-120) дээр шалгана. Зааг тестүүд нэг цэгийг шалгадаг бол
+    // эдгээр нь бүх мужийг хамарч, мутант нэгээс олон тестэд баригдана.
+    // ------------------------------------------------------------------
+
+    static IntStream allValidAges() {
+        return IntStream.rangeClosed(0, 120);
+    }
+
+    @ParameterizedTest(name = "age = {0}")
+    @DisplayName("Шинж: эцсийн үнэ хэзээ ч сөрөг биш, амралтын өдөр хямдрахгүй")
+    @MethodSource("allValidAges")
+    void finalPriceIsNeverNegativeAndWeekendNeverCheaper(int age) {
+        int weekday = tp.finalPrice(age, false, 1);
+        int weekend = tp.finalPrice(age, true, 1);
+        assertTrue(weekday >= 0, "сөрөг үнэ: " + weekday);
+        assertTrue(weekend >= weekday, "амралтын өдөр хямд гарлаа: " + weekend + " < " + weekday);
+        assertEquals(tp.basePrice(age) * 120 / 100, weekend);
+    }
+
+    @ParameterizedTest(name = "age = {0}")
+    @DisplayName("Шинж: бүлгийн хөнгөлөлт зөвхөн groupSize >= 10 үед, үнэ хэзээ ч өсөхгүй")
+    @MethodSource("allValidAges")
+    void groupDiscountAppliesOnlyFromTen(int age) {
+        for (boolean weekend : new boolean[] {false, true}) {
+            int single = tp.finalPrice(age, weekend, 1);
+            for (int groupSize = 2; groupSize <= 9; groupSize++) {
+                assertEquals(single, tp.finalPrice(age, weekend, groupSize), "groupSize " + groupSize);
+            }
+            for (int groupSize = 10; groupSize <= 12; groupSize++) {
+                int group = tp.finalPrice(age, weekend, groupSize);
+                assertTrue(group <= single, "бүлгийн үнэ ганцаарчилсанаас их: " + group);
+                assertEquals(single * 85 / 100, group, "groupSize " + groupSize);
+            }
+        }
     }
 }
